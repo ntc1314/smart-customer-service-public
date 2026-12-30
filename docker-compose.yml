@@ -1,0 +1,524 @@
+
+services:
+  # ==================== 基础设施 ====================
+
+  mysql:
+    image: mysql:8.0
+    container_name: scs-mysql
+    restart: "no"
+    ports:
+      # 原 13307 落在 Windows 动态端口排除范围（13282-13381）内，宿主绑定被拒，故改用 13390
+      # 仅绑定本机回环，不暴露到局域网/公网（严重-3 安全整改）
+      - "127.0.0.1:13390:3306"
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root123}
+      TZ: Asia/Shanghai
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./sql/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+      - ./sql/nacos.sql:/docker-entrypoint-initdb.d/02-nacos.sql:ro
+      - ./sql/migration/V3__workorder_reopen.sql:/docker-entrypoint-initdb.d/03-V3.sql:ro
+      - ./sql/migration/V4__customer_portal.sql:/docker-entrypoint-initdb.d/04-V4.sql:ro
+      - ./sql/migration/V5__satisfaction_performance.sql:/docker-entrypoint-initdb.d/05-V5.sql:ro
+      - ./sql/migration/V6__notification.sql:/docker-entrypoint-initdb.d/06-V6.sql:ro
+      - ./sql/migration/V7__intent_record_source.sql:/docker-entrypoint-initdb.d/07-V7.sql:ro
+      - ./sql/migration/V8__chat_message_recall.sql:/docker-entrypoint-initdb.d/08-V8.sql:ro
+      - ./sql/migration/V10__ai_config_reason.sql:/docker-entrypoint-initdb.d/09-V10.sql:ro
+      - ./sql/migration/V13__chat_message_image.sql:/docker-entrypoint-initdb.d/10-V13.sql:ro
+      - ./sql/migration/V14__chat_indexes.sql:/docker-entrypoint-initdb.d/11-V14.sql:ro
+      - ./sql/migration/V15__workorder_message_image.sql:/docker-entrypoint-initdb.d/12-V15.sql:ro
+      # ---- 以下为原遗漏挂载的迁移（initdb.d 仅对全新卷生效；已有数据的卷需手动跑，见迁移脚本）----
+      - ./sql/migration/V18__human_transfer_flow.sql:/docker-entrypoint-initdb.d/13-V18-human_transfer_flow.sql:ro
+      - ./sql/migration/V9__chat_session_skill_group_idle.sql:/docker-entrypoint-initdb.d/14-V9.sql:ro
+      - ./sql/migration/V11__chat_session_queued_at.sql:/docker-entrypoint-initdb.d/15-V11-chat_session.sql:ro
+      - ./sql/migration/V19__workorder_message.sql:/docker-entrypoint-initdb.d/16-V19-workorder.sql:ro
+      - ./sql/migration/V12__transfer_summary.sql:/docker-entrypoint-initdb.d/17-V12.sql:ro
+      - ./sql/migration/V16__customer_vip_level.sql:/docker-entrypoint-initdb.d/18-V16.sql:ro
+      - ./sql/migration/V17__staff_performance_metrics.sql:/docker-entrypoint-initdb.d/19-V17.sql:ro
+      - ./sql/migration/V23__i1_customer_seed_data.sql:/docker-entrypoint-initdb.d/20-V23-customer.sql:ro
+      - ./sql/migration/V24__i2_staff_seed_data.sql:/docker-entrypoint-initdb.d/21-V24-staff.sql:ro
+      - ./sql/migration/add_staff_heartbeat.sql:/docker-entrypoint-initdb.d/22-add_staff_heartbeat.sql:ro
+      - ./sql/migration/V25__customer_user_id.sql:/docker-entrypoint-initdb.d/23-V25-customer-user-id.sql:ro
+      # 消息已读回执字段 + 未读计数索引（幂等脚本，存量库需另手动补跑一次）
+      - ./sql/migration/V33__message_read_status.sql:/docker-entrypoint-initdb.d/24-V33-message-read.sql:ro
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci --default-authentication-plugin=mysql_native_password
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-p${MYSQL_ROOT_PASSWORD:-root123}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - scs-network
+
+  redis:
+    image: redis:7-alpine
+    container_name: scs-redis
+    restart: "no"
+    ports:
+      - "127.0.0.1:16380:6379"
+    command: redis-server --requirepass ${REDIS_PASSWORD:-redis123} --appendonly yes
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-redis123}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - scs-network
+
+  nacos:
+    image: nacos/nacos-server:v2.2.3
+    container_name: scs-nacos
+    restart: "no"
+    ports:
+      - "18848:8848"
+      - "18849:9848"
+    environment:
+      MODE: standalone
+      SPRING_DATASOURCE_PLATFORM: mysql
+      MYSQL_SERVICE_HOST: mysql
+      MYSQL_SERVICE_PORT: 3306
+      MYSQL_SERVICE_DB_NAME: nacos_config
+      MYSQL_SERVICE_USER: root
+      MYSQL_SERVICE_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root123}
+      JVM_XMS: 256m
+      JVM_XMX: 512m
+      # 修堆分代矛盾：镜像默认 JVM_XMN=512m 等于 XMX → 老年代被挤成 0 → GC 频繁
+      JVM_XMN: 128m
+      # 修 WSL 2.7.14 + 本镜像 JDK 8u372 的 cgroup v2 解析 NPE（ProcessorMetrics 触发）
+      # 禁用 JVM 容器感知后不再读 cgroup；堆大小已由 JVM_XMS/XMX 显式指定，无副作用
+      JAVA_TOOL_OPTIONS: "-XX:-UseContainerSupport"
+      # 缩短 Nacos 内部一些定时/重试节奏，缓解冷启期压力
+      NACOS_CORE_PROTOCOL_DISTRO_DATA_SYNC_DELAY_MS: "500"
+    volumes:
+      - nacos-data:/home/nacos/data
+    depends_on:
+      mysql:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8848/nacos/actuator/health"]
+      interval: 10s
+      timeout: 10s
+      retries: 5
+      # 实测 Nacos 约 43s 启动完成；给 60s 宽限避免提前计入 retries
+      start_period: 60s
+    networks:
+      - scs-network
+
+  sentinel-dashboard:
+    profiles: ["full"]
+    image: bladex/sentinel-dashboard:1.8.8
+    container_name: scs-sentinel
+    restart: "no"
+    ports:
+      - "18858:8858"
+    environment:
+      JAVA_OPTS: "-Dserver.port=8858 -Dsentinel.dashboard.auth.username=sentinel -Dsentinel.dashboard.auth.password=sentinel123"
+    networks:
+      - scs-network
+
+  # ==================== 链路追踪 ====================
+  # Day 15-16 P2：接收各服务经 Micrometer Tracing 上报的 span，提供 UI 查询调用链
+  zipkin:
+    profiles: ["full"]
+    image: openzipkin/zipkin:3
+    container_name: scs-zipkin
+    restart: "no"
+    ports:
+      - "19411:9411"
+    environment:
+      - TZ=Asia/Shanghai
+    healthcheck:
+      # openzipkin/zipkin:3 镜像不含 curl，改用镜像内自带的 wget（避免假 unhealthy）
+      test: ["CMD", "wget", "-q", "-O", "-", "http://localhost:9411/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - scs-network
+
+  # ==================== 集中日志（Loki + Promtail + Grafana）================
+  # 对应进度清单 P1·集中日志：统一采集各容器 stdout 日志，配合 logback 的 traceId MDC
+  # 可在 Grafana 按 traceId 串联跨服务调用链
+  loki:
+    profiles: ["full"]
+    image: grafana/loki:2.9.4
+    container_name: scs-loki
+    restart: "no"
+    command: -config.file=/etc/loki/local-config.yaml
+    ports:
+      - "13100:3100"
+    volumes:
+      - loki-data:/loki
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://localhost:3100/ready | grep -q ready || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - scs-network
+
+  promtail:
+    profiles: ["full"]
+    image: grafana/promtail:2.9.4
+    container_name: scs-promtail
+    restart: "no"
+    command: -config.file=/etc/promtail/promtail-config.yml
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./promtail-config.yml:/etc/promtail/promtail-config.yml:ro
+    depends_on:
+      - loki
+    networks:
+      - scs-network
+
+  grafana:
+    profiles: ["full"]
+    image: grafana/grafana:10.4.2
+    container_name: scs-grafana
+    restart: "no"
+    ports:
+      # 仅绑定本机回环，与 MySQL/Redis 一致，避免日志/指标被局域网匿名窥探（严重-4）
+      - "127.0.0.1:13000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-admin123}
+      - GF_AUTH_ANONYMOUS_ENABLED=false
+      - TZ=Asia/Shanghai
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+    depends_on:
+      - loki
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://localhost:3000/api/health | grep -q '\"database\"' || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - scs-network
+
+  # ==================== 微服务 ====================
+
+  service-gateway:
+    build:
+      context: .
+      dockerfile: service-gateway/Dockerfile
+      args:
+        - HTTP_PROXY=${BUILD_HTTP_PROXY:-}
+        - HTTPS_PROXY=${BUILD_HTTPS_PROXY:-}
+        - NO_PROXY=${BUILD_NO_PROXY:-localhost,127.0.0.1}
+    container_name: scs-gateway
+    restart: "no"
+    ports:
+      - "18080:8080"
+    environment:
+      - TZ=Asia/Shanghai
+      - SPRING_CLOUD_NACOS_DISCOVERY_SERVER_ADDR=nacos:8848
+      - SPRING_CLOUD_NACOS_CONFIG_SERVER_ADDR=nacos:8848
+      - SPRING_DATA_REDIS_HOST=redis
+      - SPRING_DATA_REDIS_PORT=6379
+      - SPRING_DATA_REDIS_PASSWORD=${REDIS_PASSWORD:-redis123}
+      - SPRING_CLOUD_SENTINEL_TRANSPORT_DASHBOARD=sentinel-dashboard:8858
+      - JWT_SECRET=${JWT_SECRET:?请在 .env 中配置强随机 JWT_SECRET}
+      - JAVA_OPTS=-Xms256m -Xmx512m -XX:TieredStopAtLevel=1 -noverify -XX:SharedArchiveFile=app-cds.jsa -Xshare:auto
+    depends_on:
+      nacos:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - scs-network
+
+  service-auth:
+    build:
+      context: .
+      dockerfile: service-auth/Dockerfile
+      args:
+        - HTTP_PROXY=${BUILD_HTTP_PROXY:-}
+        - HTTPS_PROXY=${BUILD_HTTPS_PROXY:-}
+        - NO_PROXY=${BUILD_NO_PROXY:-localhost,127.0.0.1}
+    container_name: scs-auth
+    restart: "no"
+    environment:
+      - TZ=Asia/Shanghai
+      - SPRING_CLOUD_NACOS_DISCOVERY_SERVER_ADDR=nacos:8848
+      - SPRING_CLOUD_NACOS_CONFIG_SERVER_ADDR=nacos:8848
+      - SPRING_DATA_REDIS_HOST=redis
+      - SPRING_DATA_REDIS_PORT=6379
+      - SPRING_DATA_REDIS_PASSWORD=${REDIS_PASSWORD:-redis123}
+      - SPRING_DATASOURCE_URL=jdbc:mysql://mysql:3306/db_auth?useUnicode=true&characterEncoding=utf-8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true
+      - SPRING_DATASOURCE_USERNAME=root
+      - SPRING_DATASOURCE_PASSWORD=${MYSQL_ROOT_PASSWORD:-root123}
+      - JWT_SECRET=${JWT_SECRET:?请在 .env 中配置强随机 JWT_SECRET}
+      - JWT_EXPIRATION_MS=${JWT_EXPIRATION_MS:-86400000}
+      - JAVA_OPTS=-Xms256m -Xmx512m -XX:TieredStopAtLevel=1 -noverify -XX:SharedArchiveFile=app-cds.jsa -Xshare:auto
+    depends_on:
+      nacos:
+        condition: service_healthy
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8081/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - scs-network
+
+  service-staff:
+    build:
+      context: .
+      dockerfile: service-staff/Dockerfile
+      args:
+        - HTTP_PROXY=${BUILD_HTTP_PROXY:-}
+        - HTTPS_PROXY=${BUILD_HTTPS_PROXY:-}
+        - NO_PROXY=${BUILD_NO_PROXY:-localhost,127.0.0.1}
+    container_name: scs-staff
+    restart: "no"
+    environment:
+      - TZ=Asia/Shanghai
+      - SPRING_CLOUD_NACOS_DISCOVERY_SERVER_ADDR=nacos:8848
+      - SPRING_CLOUD_NACOS_CONFIG_SERVER_ADDR=nacos:8848
+      - SPRING_DATASOURCE_URL=jdbc:mysql://mysql:3306/db_staff?useUnicode=true&characterEncoding=utf-8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true
+      - SPRING_DATASOURCE_USERNAME=root
+      - SPRING_DATASOURCE_PASSWORD=${MYSQL_ROOT_PASSWORD:-root123}
+      - SPRING_CLOUD_SENTINEL_TRANSPORT_DASHBOARD=sentinel-dashboard:8858
+      - JAVA_OPTS=-Xms256m -Xmx512m -XX:TieredStopAtLevel=1 -noverify -XX:SharedArchiveFile=app-cds.jsa -Xshare:auto
+    depends_on:
+      nacos:
+        condition: service_healthy
+      mysql:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8082/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - scs-network
+
+  service-workorder:
+    build:
+      context: .
+      dockerfile: service-workorder/Dockerfile
+      args:
+        - HTTP_PROXY=${BUILD_HTTP_PROXY:-}
+        - HTTPS_PROXY=${BUILD_HTTPS_PROXY:-}
+        - NO_PROXY=${BUILD_NO_PROXY:-localhost,127.0.0.1}
+    container_name: scs-workorder
+    restart: "no"
+    environment:
+      - TZ=Asia/Shanghai
+      - SPRING_CLOUD_NACOS_DISCOVERY_SERVER_ADDR=nacos:8848
+      - SPRING_CLOUD_NACOS_CONFIG_SERVER_ADDR=nacos:8848
+      - SPRING_DATASOURCE_URL=jdbc:mysql://mysql:3306/db_workorder?useUnicode=true&characterEncoding=utf-8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true
+      - SPRING_DATASOURCE_USERNAME=root
+      - SPRING_DATASOURCE_PASSWORD=${MYSQL_ROOT_PASSWORD:-root123}
+      - SPRING_CLOUD_SENTINEL_TRANSPORT_DASHBOARD=sentinel-dashboard:8858
+      - SPRING_DATA_REDIS_HOST=redis
+      - SPRING_DATA_REDIS_PORT=6379
+      - SPRING_DATA_REDIS_PASSWORD=${REDIS_PASSWORD:-redis123}
+      - JAVA_OPTS=-Xms256m -Xmx512m -XX:TieredStopAtLevel=1 -noverify -XX:SharedArchiveFile=app-cds.jsa -Xshare:auto
+    depends_on:
+      nacos:
+        condition: service_healthy
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8083/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - scs-network
+
+  service-customer:
+    build:
+      context: .
+      dockerfile: service-customer/Dockerfile
+      args:
+        - HTTP_PROXY=${BUILD_HTTP_PROXY:-}
+        - HTTPS_PROXY=${BUILD_HTTPS_PROXY:-}
+        - NO_PROXY=${BUILD_NO_PROXY:-localhost,127.0.0.1}
+    container_name: scs-customer
+    restart: "no"
+    environment:
+      - TZ=Asia/Shanghai
+      - SPRING_CLOUD_NACOS_DISCOVERY_SERVER_ADDR=nacos:8848
+      - SPRING_CLOUD_NACOS_CONFIG_SERVER_ADDR=nacos:8848
+      - SPRING_DATASOURCE_URL=jdbc:mysql://mysql:3306/db_customer?useUnicode=true&characterEncoding=utf-8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true
+      - SPRING_DATASOURCE_USERNAME=root
+      - SPRING_DATASOURCE_PASSWORD=${MYSQL_ROOT_PASSWORD:-root123}
+      - JAVA_OPTS=-Xms256m -Xmx512m -XX:TieredStopAtLevel=1 -noverify -XX:SharedArchiveFile=app-cds.jsa -Xshare:auto
+    depends_on:
+      nacos:
+        condition: service_healthy
+      mysql:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8084/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - scs-network
+
+  service-chat:
+    build:
+      context: .
+      dockerfile: service-chat/Dockerfile
+      args:
+        - HTTP_PROXY=${BUILD_HTTP_PROXY:-}
+        - HTTPS_PROXY=${BUILD_HTTPS_PROXY:-}
+        - NO_PROXY=${BUILD_NO_PROXY:-localhost,127.0.0.1}
+    container_name: scs-chat
+    restart: "no"
+    environment:
+      - TZ=Asia/Shanghai
+      - SPRING_CLOUD_NACOS_DISCOVERY_SERVER_ADDR=nacos:8848
+      - SPRING_CLOUD_NACOS_CONFIG_SERVER_ADDR=nacos:8848
+      - SPRING_DATASOURCE_URL=jdbc:mysql://mysql:3306/db_chat?useUnicode=true&characterEncoding=utf-8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true
+      - SPRING_DATASOURCE_USERNAME=root
+      - SPRING_DATASOURCE_PASSWORD=${MYSQL_ROOT_PASSWORD:-root123}
+      - JWT_SECRET=${JWT_SECRET:?请在 .env 中配置强随机 JWT_SECRET}
+      - JWT_EXPIRATION_MS=${JWT_EXPIRATION_MS:-86400000}
+      - SPRING_CLOUD_SENTINEL_TRANSPORT_DASHBOARD=sentinel-dashboard:8858
+      - SPRING_DATA_REDIS_HOST=redis
+      - SPRING_DATA_REDIS_PORT=6379
+      - SPRING_DATA_REDIS_PASSWORD=${REDIS_PASSWORD:-redis123}
+      - JAVA_OPTS=-Xms256m -Xmx512m -XX:TieredStopAtLevel=1 -noverify -XX:SharedArchiveFile=app-cds.jsa -Xshare:auto
+      # 聊天图片上传目录（与下方 volumes 挂载对应，保证图片持久化）
+      - CHAT_UPLOAD_DIR=/app/uploads
+    volumes:
+      - ./service-chat/uploads:/app/uploads
+    depends_on:
+      nacos:
+        condition: service_healthy
+      mysql:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8085/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - scs-network
+
+  service-ai:
+    build:
+      context: .
+      dockerfile: service-ai/Dockerfile
+      args:
+        - HTTP_PROXY=${BUILD_HTTP_PROXY:-}
+        - HTTPS_PROXY=${BUILD_HTTPS_PROXY:-}
+        - NO_PROXY=${BUILD_NO_PROXY:-localhost,127.0.0.1}
+    container_name: scs-ai
+    restart: "no"
+    environment:
+      - TZ=Asia/Shanghai
+      - SPRING_CLOUD_NACOS_DISCOVERY_SERVER_ADDR=nacos:8848
+      - SPRING_CLOUD_NACOS_CONFIG_SERVER_ADDR=nacos:8848
+      - SPRING_DATASOURCE_URL=jdbc:mysql://mysql:3306/db_ai?useUnicode=true&characterEncoding=utf-8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true
+      - SPRING_DATASOURCE_USERNAME=root
+      - SPRING_DATASOURCE_PASSWORD=${MYSQL_ROOT_PASSWORD:-root123}
+      - SPRING_CLOUD_SENTINEL_TRANSPORT_DASHBOARD=sentinel-dashboard:8858
+      - JAVA_OPTS=-Xms256m -Xmx512m -XX:TieredStopAtLevel=1 -noverify -XX:SharedArchiveFile=app-cds.jsa -Xshare:auto
+      # ===== 大模型接入（TASK-007）=====
+      # 只写变量引用，真值在 .env（已被 .gitignore 忽略），密钥不进仓库
+      - LLM_ENABLED=${LLM_ENABLED:-true}
+      - LLM_BASE_URL=${LLM_BASE_URL:-}
+      - LLM_MODEL=${LLM_MODEL:-}
+      - LLM_API_KEY=${LLM_API_KEY:-}
+      # AI 配置加密主密钥（严重-3）：把「AI 设置」页填的 api-key 加密后落库（db_ai.ai_config），
+      # 钥匙只在这里、密文在数据库，单读数据库拿不到真实 Key
+      - AI_CONFIG_ENC_KEY=${AI_CONFIG_ENC_KEY:-}
+      - LLM_TIMEOUT_MS=${LLM_TIMEOUT_MS:-8000}
+      # ===== Day 8-9 创新 I3：混合检索 =====
+      - LLM_RETRIEVAL_MODE=${LLM_RETRIEVAL_MODE:-hybrid}
+      - LLM_RECALL_THRESHOLD=${LLM_RECALL_THRESHOLD:-0.1}
+      - LLM_RECALL_TOP_N=${LLM_RECALL_TOP_N:-10}
+      # TF-IDF 向量索引落 Redis 预构建（Day 8-9 新增依赖）
+      - SPRING_DATA_REDIS_HOST=redis
+      - SPRING_DATA_REDIS_PORT=6379
+      - SPRING_DATA_REDIS_PASSWORD=${REDIS_PASSWORD:-redis123}
+    depends_on:
+      nacos:
+        condition: service_healthy
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8086/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - scs-network
+
+  # ==================== 前端 & 反向代理 ====================
+
+  nginx:
+    image: nginx:1.25-alpine
+    container_name: scs-nginx
+    restart: "no"
+    ports:
+      - "18000:80"
+      - "18443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./frontend/dist:/usr/share/nginx/html:ro
+      - ./nginx/certs:/etc/nginx/certs:ro
+    depends_on:
+      - service-gateway
+      - service-chat
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1:80/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      # 前端最后起，等后端稳定后再就绪
+      start_period: 30s
+    networks:
+      - scs-network
+
+# ==================== 数据卷 ====================
+volumes:
+  mysql-data:
+    name: scs-mysql-data
+  redis-data:
+    name: scs-redis-data
+  nacos-data:
+    name: scs-nacos-data
+  loki-data:
+    name: scs-loki-data
+  grafana-data:
+    name: scs-grafana-data
+
+# ==================== 网络 ====================
+networks:
+  scs-network:
+    name: scs-network
+    driver: bridge

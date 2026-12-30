@@ -1,0 +1,122 @@
+server:
+  port: 8080
+
+# 跨域来源白名单（单一来源）：CorsConfig 与下方 globalcors 均引用此配置，
+# 避免"两套 CORS 配置互相矛盾、收紧失效"（代码评审报告 建议-1）。
+# 18000 = nginx HTTP 反代端口；18443 = nginx HTTPS 端口；
+# 3000 = vite dev server（本机本地开发模式，frontend/vite.config.js 的 server.port）。
+# 浏览器对 POST 必带 Origin，若不在白名单会被 CorsWebFilter 直接拒为 403（空 body）。
+cors:
+  allowed-origin-patterns: "http://localhost:3000,http://127.0.0.1:3000,http://localhost:18000,http://127.0.0.1:18000,https://localhost:18443,https://127.0.0.1:18443"
+
+spring:
+  application:
+    name: service-gateway
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:127.0.0.1}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
+      password: ${SPRING_DATA_REDIS_PASSWORD:}
+  cloud:
+    nacos:
+      discovery:
+        server-addr: 127.0.0.1:8848
+        namespace: public
+      config:
+        server-addr: 127.0.0.1:8848
+        namespace: public
+        file-extension: yml
+    gateway:
+      routes:
+        - id: service-auth
+          uri: lb://service-auth
+          predicates:
+            - Path=/auth/**
+          filters:
+            - StripPrefix=0
+        - id: service-staff
+          uri: lb://service-staff
+          predicates:
+            - Path=/staff/**
+          filters:
+            - StripPrefix=0
+        - id: service-workorder
+          uri: lb://service-workorder
+          predicates:
+            - Path=/workorder/**
+          filters:
+            - StripPrefix=0
+        - id: service-customer
+          uri: lb://service-customer
+          predicates:
+            - Path=/customer/**
+          filters:
+            - StripPrefix=0
+        - id: service-chat
+          uri: lb://service-chat
+          predicates:
+            - Path=/chat/**
+          filters:
+            - StripPrefix=0
+        - id: service-ai
+          uri: lb://service-ai
+          predicates:
+            - Path=/ai/**
+          filters:
+            - StripPrefix=0
+        - id: service-chat-websocket
+          uri: lb:ws://service-chat
+          predicates:
+            - Path=/ws/**
+      globalcors:
+        cors-configurations:
+          '[/**]':
+            # 与顶部 cors.allowed-origin-patterns 单一来源，避免与 CorsConfig 冲突
+            allowed-origin-patterns: ${cors.allowed-origin-patterns}
+            allowed-headers: "*"
+            allowed-methods: "GET,POST,PUT,DELETE,OPTIONS"
+            allow-credentials: true
+            max-age: 3600
+      default-filters:
+        - name: Retry
+          args:
+            retries: 3
+            statuses: BAD_GATEWAY,GATEWAY_TIMEOUT
+            methods: GET,POST
+            backoff:
+              firstBackoff: 100ms
+              maxBackoff: 500ms
+              factor: 2
+              basedOnPreviousValue: false
+    sentinel:
+      transport:
+        dashboard: 127.0.0.1:8858
+        port: 8719
+      gateway:
+        fallback:
+          mode: response
+          response-status: 429
+          response-body: '{"code":429,"message":"请求过于频繁，请稍后再试","data":null}'
+
+logging:
+  level:
+    root: INFO
+    org.springframework.cloud.gateway: DEBUG
+    com.smart.gateway: DEBUG
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{50} - %msg%n"
+  file:
+    name: logs/gateway-service.log
+
+security:
+  jwt:
+    secret: ${JWT_SECRET:44ba2d70a97543f28e149d225a5782d93c74986a1e1e4bd4925270202a8957b4}
+
+# ============ Day 15-16 P2 链路追踪（Micrometer Tracing -> Zipkin）============
+management:
+  tracing:
+    sampling:
+      probability: 1.0
+  zipkin:
+    tracing:
+      endpoint: http://zipkin:9411/api/v2/spans

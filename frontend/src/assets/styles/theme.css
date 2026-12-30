@@ -1,0 +1,798 @@
+/* ==========================================================================
+   theme.css —— 全站视觉 Token 层
+   风格：浅色专业风（Linear / Stripe 一类）+ 导航层局部磨砂
+
+   设计要点（也是上一版做丑了的原因所在）：
+   1) 明度阶梯必须拉开。页面底 #f7f8fa 与卡片 #ffffff 之间有明确落差，
+      卡片才"读得出"是卡片，不会糊成一片。
+   2) 层次靠「明度差 + 1px 描边」承担，阴影只做极淡的一层浮起感，
+      不靠重阴影堆质感。
+   3) 全站只有一个强调色（#2563eb）。青/紫/橙只作为语义色出现，
+      不参与装饰，避免"处处是重点等于没有重点"。
+   4) 间距与字号成体系（8pt 网格 + 六级字号阶梯），
+      界面的"高级感"主要来自这里，而不是配色。
+
+   关于磨砂（backdrop-filter）：
+   项目部署在 Docker 里，需兼容较老的浏览器内核，因此采用「渐进增强」——
+   基础样式是不透明白底，任何浏览器都能正常显示；
+   只有在 @supports 检测通过时才叠加真实模糊。两种情况都是完整的视觉效果，
+   不存在"不支持就塌掉"的风险。同时磨砂只用在顶栏/侧栏/浮层这几个大面上，
+   不铺到每张卡片，避免几十个模糊层拖慢答辩时的渲染。
+   ========================================================================== */
+
+/* 旋转流光边框依赖的角度变量。用 @property 注册后该自定义属性才可被动画驱动；
+   不支持 @property 的浏览器里它恒为 0deg，流光退化成静态环，不影响可用性。 */
+@property --border-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+
+/* --------------------------------------------------------------------------
+   1. 应用级 Token
+   -------------------------------------------------------------------------- */
+:root {
+  /* ---- 层级底色：相邻两级之间保持可辨识的明度差 ---- */
+  --app-bg: #f3f7fb;          /* 页面画布 */
+  --app-bg-soft: #f8fbff;     /* 导航等次级面 */
+  --app-surface: #ffffff;     /* 卡片 */
+  --app-surface-2: #fafbfc;   /* 表头、卡片内嵌区 */
+  --app-surface-3: #f2f4f7;   /* 更深的内嵌块、代码块 */
+
+  /* ---- 描边 ---- */
+  --app-border: #e1e8f1;
+  --app-border-strong: #d6dae3;
+
+  /* ---- 文字三级：层级只用三档，多了就乱 ---- */
+  --app-text: #1f2937;        /* 标题、数值 */
+  --app-text-sub: #566072;    /* 正文 */
+  --app-text-mute: #8a93a6;   /* 辅助说明、表头 */
+
+  /* ---- 唯一强调色 ---- */
+  --app-primary: #2563eb;
+  --app-primary-hover: #1d4ed8;
+  --app-primary-soft: rgba(37, 99, 235, 0.08);
+  --app-primary-ring: rgba(37, 99, 235, 0.16);
+  /* ---- 语义色：只用于状态表达，不做装饰 ---- */
+  --app-success: #0f9d58;
+  --app-success-soft: rgba(15, 157, 88, 0.09);
+  --app-warning: #d97706;
+  --app-warning-soft: rgba(217, 119, 6, 0.09);
+  --app-danger: #dc2626;
+  --app-danger-soft: rgba(220, 38, 38, 0.08);
+  --app-info: #0891b2;
+  --app-info-soft: rgba(8, 145, 178, 0.09);
+
+  /* ---- 阴影：浅色下阴影才真正有效，但也只用极淡的一层 ---- */
+  --app-shadow-xs: 0 1px 2px rgba(16, 24, 40, 0.04);
+  --app-shadow-sm: 0 1px 3px rgba(16, 24, 40, 0.06), 0 1px 2px rgba(16, 24, 40, 0.04);
+  --app-shadow: 0 4px 12px rgba(16, 24, 40, 0.07);
+  --app-shadow-lg: 0 12px 32px rgba(16, 24, 40, 0.10);
+
+  /* ---- 圆角 ---- */
+  --app-radius-sm: 6px;
+  --app-radius: 10px;
+  --app-radius-lg: 14px;
+
+  /* ---- 8pt 间距系统：页面级 24 / 卡片间 20 / 卡片内 24 / 标题到内容 16 ---- */
+  --app-space-1: 4px;
+  --app-space-2: 8px;
+  --app-space-3: 12px;
+  --app-space-4: 16px;
+  --app-space-5: 20px;
+  --app-space-6: 24px;
+  --app-space-8: 32px;
+
+  /* ---- 六级字号阶梯 + 三档字重 ---- */
+  --app-fs-display: 28px;   /* 大数值 */
+  --app-fs-h1: 20px;        /* 页面标题 */
+  --app-fs-h2: 16px;        /* 卡片标题 */
+  --app-fs-body: 14px;      /* 正文 */
+  --app-fs-sm: 13px;        /* 辅助 */
+  --app-fs-xs: 12px;        /* 标签 */
+
+  /* ---- 磨砂层：基础为高不透明度白底，@supports 内再叠加模糊 ---- */
+  --app-glass-bg: rgba(255, 255, 255, 0.96);
+  --app-glass-border: rgba(255, 255, 255, 0.7);
+
+  /* ---- 四档磨砂参数：T1 导航 / T2 内容卡 / T3 浮层 / T4 微磨砂
+     每档给两组值：-bg 是不支持 backdrop-filter 时的回退（不透明），
+     -bf 是支持时的半透明底，-blur / -sat 是模糊半径与饱和度。
+     浅色站靠 saturate + 顶部 inset 高光出玻璃感，不像深色站靠提亮。 ---- */
+  --app-glass-1-bg: #ffffff;
+  --app-glass-1-bf: rgba(255, 255, 255, 0.64);
+  --app-glass-1-blur: 20px;
+  --app-glass-1-sat: 190%;
+
+  --app-glass-2-bg: rgba(255, 255, 255, 0.8);
+  --app-glass-2-bf: rgba(255, 255, 255, 0.7);
+  --app-glass-2-blur: 24px;
+  --app-glass-2-sat: 168%;
+
+  --app-glass-3-bg: #ffffff;
+  --app-glass-3-bf: rgba(255, 255, 255, 0.64);
+  --app-glass-3-blur: 20px;
+  --app-glass-3-sat: 190%;
+
+  --app-glass-4-bg: rgba(255, 255, 255, 0.84);
+  --app-glass-4-bf: rgba(255, 255, 255, 0.66);
+  --app-glass-4-blur: 10px;
+  --app-glass-4-sat: 160%;
+
+  /* ---- 动效节奏：时长与缓动各成一套，替代散落各处的硬编码 ---- */
+  --app-dur-1: 0.12s;   /* 微交互反馈 */
+  --app-dur-2: 0.24s;   /* 悬停 / 状态切换 */
+  --app-dur-3: 0.42s;   /* 位移落定 */
+  --app-dur-4: 0.7s;    /* 入场 */
+  --app-ease-glide: cubic-bezier(0.16, 1, 0.3, 1);   /* 入场，长缓出 */
+  --app-ease-swift: cubic-bezier(0.22, 1, 0.36, 1);  /* 悬停 / 状态切换 */
+  --app-ease-settle: cubic-bezier(0.65, 0, 0.35, 1); /* 光晕漂移 / 位移落定 */
+  --app-ease-nanfu: cubic-bezier(0.38, 0, 0, 1);     /* 磨砂背景色长缓出 */
+
+  /* ---- 派生与补齐：色分量给 rgba()/color-mix() 复用，并补上缺失的圆角与阴影级 ---- */
+  --app-primary-rgb: 37, 99, 235;
+  --app-accent-bright: #dbeafe; /* 深色登录页上的高光色 */
+  --app-radius-full: 999px;
+  --app-shadow-xl: 0 18px 44px rgba(32, 71, 118, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.94);
+
+  /* ---- 网格：原先 48 / 46 / 42px 三处各写一份，这里收敛为一份 ---- */
+  --app-grid-size: 48px;
+  --app-grid-color: rgba(60, 105, 160, 0.075);
+}
+
+/* --------------------------------------------------------------------------
+   2. Element-Plus 变量覆盖
+   改这一层的收益：全站几十个页面里的 el-button / el-table / el-input
+   都会自动继承新配色，不需要逐个页面写 :deep() 去改。
+   -------------------------------------------------------------------------- */
+:root {
+  --el-color-primary: #2563eb;
+  --el-color-primary-light-3: #5b87f0;
+  --el-color-primary-light-5: #8aabf5;
+  --el-color-primary-light-7: #b9cbf9;
+  --el-color-primary-light-8: #d0defb;
+  --el-color-primary-light-9: #e8effd;
+  --el-color-primary-dark-2: #1d4ed8;
+
+  --el-color-success: #0f9d58;
+  --el-color-success-light-9: #e7f6ee;
+  --el-color-warning: #d97706;
+  --el-color-warning-light-9: #fdf3e7;
+  --el-color-danger: #dc2626;
+  --el-color-danger-light-9: #fdeaea;
+  --el-color-error: #dc2626;
+  --el-color-info: #64748b;
+  --el-color-info-light-9: #f1f3f6;
+
+  --el-text-color-primary: var(--app-text);
+  --el-text-color-regular: var(--app-text-sub);
+  --el-text-color-secondary: var(--app-text-mute);
+  --el-text-color-placeholder: #a9b1c1;
+
+  --el-bg-color: var(--app-surface);
+  --el-bg-color-page: var(--app-bg);
+  --el-bg-color-overlay: var(--app-surface);
+
+  --el-border-color: var(--app-border);
+  --el-border-color-light: var(--app-border);
+  --el-border-color-lighter: #eef0f4;
+  --el-border-color-extra-light: #f3f5f8;
+  --el-border-color-hover: var(--app-border-strong);
+
+  --el-fill-color: #f4f6f9;
+  --el-fill-color-light: var(--app-surface-2);
+  --el-fill-color-lighter: #fcfcfd;
+  --el-fill-color-blank: var(--app-surface);
+
+  --el-border-radius-base: 8px;
+  --el-border-radius-small: 6px;
+
+  /* 表格：表头用次级面色压住，hover 用主色极淡底 */
+  --el-table-border-color: var(--app-border);
+  --el-table-header-bg-color: var(--app-surface-2);
+  --el-table-header-text-color: var(--app-text-mute);
+  --el-table-text-color: var(--app-text-sub);
+  --el-table-row-hover-bg-color: rgba(37, 99, 235, 0.045);
+  --el-table-current-row-bg-color: rgba(37, 99, 235, 0.06);
+  --el-table-bg-color: var(--app-surface);
+  --el-table-tr-bg-color: var(--app-surface);
+
+  --el-box-shadow-light: var(--app-shadow-sm);
+  --el-box-shadow: var(--app-shadow);
+  --el-mask-color: rgba(16, 24, 40, 0.45);
+}
+
+/* --------------------------------------------------------------------------
+   3. 组件细节打磨
+   -------------------------------------------------------------------------- */
+
+/* ---- 卡片：白底 + 1px 描边 + 极淡阴影。不用重阴影，靠明度差分层 ---- */
+.el-card {
+  border: 1px solid var(--app-border);
+  border-radius: var(--app-radius);
+  box-shadow: var(--app-shadow-sm) !important;
+  transition: box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.el-card.is-hover-shadow:hover {
+  box-shadow: var(--app-shadow) !important;
+  border-color: var(--app-border-strong);
+}
+
+/* 卡片头部：标题区用 16px 竖向留白，与内容区 20px 形成节奏 */
+.el-card__header {
+  padding: var(--app-space-4) var(--app-space-5);
+  border-bottom: 1px solid var(--app-border);
+  font-weight: 600;
+}
+
+.el-card__body {
+  padding: var(--app-space-5);
+}
+
+/* Workspace surfaces: business pages get a visible ambient layer while nested
+   utility cards and tables keep solid, high-contrast surfaces. */
+.page-container,
+.system-config,
+.system-monitor,
+.customer-main,
+.customer-chat,
+.my-tickets,
+.personal-center,
+.customer-ticket-form,
+.customer-ticket-detail {
+  position: relative;
+  isolation: isolate;
+}
+
+.page-container {
+  overflow-y: auto;
+  background:
+    radial-gradient(760px 420px at 2% -8%, rgba(63, 133, 255, .22), transparent 66%),
+    radial-gradient(680px 420px at 100% 8%, rgba(16, 175, 184, .16), transparent 68%),
+    linear-gradient(180deg, rgba(226, 239, 255, .72), rgba(243, 247, 251, .38) 58%, rgba(243, 247, 251, .74)),
+    var(--app-bg);
+  background-attachment: local;
+}
+
+.page-container::before,
+.customer-main::before,
+.system-config::before,
+.system-monitor::before,
+.customer-chat::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  opacity: .72;
+  background-image:
+    linear-gradient(rgba(60, 105, 160, .085) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(60, 105, 160, .085) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: linear-gradient(180deg, #000, transparent 88%);
+  -webkit-mask-image: linear-gradient(180deg, #000, transparent 88%);
+}
+
+.page-container::after,
+.customer-main::after,
+.system-config::after,
+.system-monitor::after,
+.customer-chat::after {
+  content: '';
+  position: absolute;
+  width: 440px;
+  height: 440px;
+  right: -180px;
+  top: 12%;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 0;
+  background: radial-gradient(circle, rgba(58, 139, 255, .22), transparent 68%);
+  border: 1px solid rgba(75, 150, 255, .18);
+  box-shadow: 0 0 56px rgba(58, 139, 255, .16);
+  filter: blur(2px);
+  transform: rotate(-14deg) scaleY(.34);
+  animation: workspace-drift 22s ease-in-out infinite alternate;
+}
+
+/* ⚠️ 必须排除 .el-overlay（el-drawer / el-dialog 的遮罩）。
+   它在默认 append-to-body=false 时正是页面容器的直接子元素，本身依赖
+   position:fixed + z-index:2001 才能全屏覆盖；而本规则特异性与 .el-overlay
+   相同、且 theme.css 在 element-plus 样式之后加载，会把它降级成
+   position:relative + z-index:1 —— 表现为「遮罩只盖住一块、抽屉歪掉」。
+   2026-09-30 修复（会话质检评分卡 / 知识库版本 / 工作台工单详情三处抽屉）。 */
+.page-container > *:not(.el-overlay),
+.customer-main > *:not(.el-overlay),
+.system-config > *:not(.el-overlay),
+.system-monitor > *:not(.el-overlay),
+.customer-chat > *:not(.el-overlay) {
+  position: relative;
+  z-index: 1;
+}
+
+/* 顶层业务卡：保留半透底色，让页面氛围透上来，但**不挂 backdrop-filter**。
+   两个原因：① 侧栏与顶栏已经占掉同屏允许的 2 层模糊，内容卡再叠就是第 3 层；
+   ② .page-container 正是 DashboardView / StaffPerformance 两个 ECharts 页的根，
+   图表 canvas 的祖先容器不能有模糊或滤镜，否则会引发重绘异常。 */
+.page-container > .el-card,
+.page-container > .el-row > .el-col > .el-card,
+.system-config > .el-card,
+.system-monitor > .el-row > .el-col > .el-card,
+.customer-main .el-card {
+  position: relative;
+  overflow: hidden;
+  background: rgba(255, 255, 255, .8) !important;
+  border-color: rgba(255, 255, 255, .78);
+  box-shadow: 0 12px 28px rgba(32, 71, 118, .08), inset 0 1px 0 rgba(255, 255, 255, .84) !important;
+}
+
+.page-container > .el-card::before,
+.page-container > .el-row > .el-col > .el-card::before,
+.system-config > .el-card::before,
+.system-monitor > .el-row > .el-col > .el-card::before,
+.customer-main .el-card::before {
+  content: '';
+  position: absolute;
+  inset: 0 18% auto 0;
+  height: 2px;
+  background: linear-gradient(90deg, rgba(37, 99, 235, .55), rgba(8, 145, 178, .22), transparent);
+  pointer-events: none;
+}
+
+/* 注：这里原先有一块 @supports{ backdrop-filter: blur(18px) saturate(145%) }，
+   专门给上面这批内容卡加模糊，已按「同屏模糊层 ≤ 2」+「ECharts 父容器禁滤镜」
+   两条约束移除。将来若要恢复，必须先确认这两条约束仍然成立。 */
+
+.page-container .el-card__header,
+.system-config > .el-card > .el-card__header {
+  background: linear-gradient(90deg, rgba(244, 248, 255, .72), rgba(255, 255, 255, .26));
+}
+
+.page-container .el-table th.el-table__cell,
+.customer-main .el-table th.el-table__cell {
+  background: rgba(236, 245, 255, .74) !important;
+}
+
+.page-container .el-table,
+.page-container .el-table__inner-wrapper,
+.page-container .el-table tr,
+.customer-main .el-table,
+.customer-main .el-table__inner-wrapper,
+.customer-main .el-table tr {
+  background: transparent !important;
+}
+
+.page-container .el-table td.el-table__cell,
+.customer-main .el-table td.el-table__cell {
+  background: rgba(255, 255, 255, .22) !important;
+}
+
+.page-container .el-table tr:hover > td.el-table__cell,
+.customer-main .el-table tr:hover > td.el-table__cell {
+  background: rgba(63, 133, 255, .085) !important;
+}
+
+.page-head {
+  position: relative;
+  overflow: hidden;
+  padding: 18px 20px;
+  border: 1px solid rgba(255, 255, 255, .76);
+  border-radius: var(--app-radius-lg);
+  background: linear-gradient(115deg, rgba(255, 255, 255, .72), rgba(228, 240, 255, .52));
+  box-shadow: 0 12px 28px rgba(32, 71, 118, .07), inset 0 1px 0 rgba(255, 255, 255, .86);
+}
+
+.page-head::after {
+  content: '';
+  position: absolute;
+  width: 220px;
+  height: 120px;
+  right: 3%;
+  top: -46px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(37, 99, 235, .18), transparent 70%);
+  filter: blur(7px);
+  pointer-events: none;
+}
+
+@keyframes workspace-drift {
+  from { transform: translate3d(-22px, 16px, 0) rotate(-14deg) scaleY(.30) scaleX(.9); opacity: .5; }
+  to { transform: translate3d(24px, -18px, 0) rotate(-8deg) scaleY(.38) scaleX(1.08); opacity: 1; }
+}
+
+/* ---- 表单控件 ---- */
+.el-input__wrapper,
+.el-textarea__inner,
+.el-select__wrapper {
+  background-color: var(--app-surface);
+  box-shadow: 0 0 0 1px var(--app-border) inset;
+  border-radius: var(--app-radius-sm);
+  transition: box-shadow 0.2s ease;
+}
+
+.el-input__wrapper:hover,
+.el-textarea__inner:hover,
+.el-select__wrapper:hover {
+  box-shadow: 0 0 0 1px var(--app-border-strong) inset;
+}
+
+/* 聚焦态用主色描边 + 一圈淡光环，取代 EP 默认的单薄蓝边 */
+.el-input__wrapper.is-focus,
+.el-textarea__inner:focus,
+.el-select__wrapper.is-focused {
+  box-shadow: 0 0 0 1px var(--app-primary) inset, 0 0 0 3px var(--app-primary-ring) !important;
+}
+
+/* ---- 按钮：主按钮用纯色，不用渐变（小元素上渐变显廉价） ---- */
+.el-button {
+  font-weight: 500;
+  border-radius: var(--app-radius-sm);
+  transition: background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.el-button--primary {
+  box-shadow: var(--app-shadow-xs);
+}
+
+.el-button--primary:hover {
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.24);
+}
+
+/* ---- 表格 ---- */
+.el-table {
+  border-radius: var(--app-radius-sm);
+}
+
+.el-table th.el-table__cell {
+  font-weight: 600;
+  font-size: var(--app-fs-sm);
+  letter-spacing: 0.2px;
+}
+
+/* 行高 52px：比 EP 默认更松，长列表读起来不挤 */
+.el-table td.el-table__cell,
+.el-table th.el-table__cell {
+  padding: 11px 0;
+}
+
+.el-table__inner-wrapper::before {
+  background-color: var(--app-border);
+}
+
+/* ---- 弹层类：磨砂的主要落点 ---- */
+.el-dialog {
+  border-radius: var(--app-radius-lg);
+  box-shadow: var(--app-shadow-lg);
+  border: 1px solid var(--app-border);
+}
+
+.el-dialog__header {
+  padding: var(--app-space-5) var(--app-space-6);
+  border-bottom: 1px solid var(--app-border);
+  margin-right: 0;
+}
+
+.el-dialog__body {
+  padding: var(--app-space-6);
+}
+
+.el-dialog__footer {
+  padding: var(--app-space-4) var(--app-space-6) var(--app-space-5);
+  border-top: 1px solid var(--app-border);
+}
+
+.el-dropdown-menu,
+.el-popper.is-light,
+.el-select-dropdown {
+  border-radius: var(--app-radius);
+  box-shadow: var(--app-shadow-lg) !important;
+  border: 1px solid var(--app-border) !important;
+}
+
+.el-dropdown-menu__item:not(.is-disabled):hover {
+  background-color: var(--app-primary-soft);
+  color: var(--app-primary);
+}
+
+.el-message {
+  border-radius: var(--app-radius);
+  box-shadow: var(--app-shadow-lg);
+}
+
+/* ---- 标签：浅底 + 同色文字 + 细描边，比 EP 默认更克制 ---- */
+.el-tag {
+  border-radius: var(--app-radius-sm);
+  font-weight: 500;
+  border-width: 1px;
+}
+
+/* ---- 分页 ---- */
+.el-pagination.is-background .el-pager li {
+  border-radius: var(--app-radius-sm);
+  background-color: var(--app-surface);
+  border: 1px solid var(--app-border);
+  color: var(--app-text-sub);
+}
+
+.el-pagination.is-background .el-pager li.is-active {
+  background-color: var(--app-primary);
+  border-color: var(--app-primary);
+  color: #fff;
+}
+
+/* ---- 面包屑、单选按钮组 ---- */
+.el-breadcrumb__inner,
+.el-breadcrumb__separator {
+  color: var(--app-text-mute) !important;
+  font-weight: 400 !important;
+}
+
+.el-breadcrumb__item:last-child .el-breadcrumb__inner {
+  color: var(--app-text) !important;
+  font-weight: 500 !important;
+}
+
+.el-radio-group .el-radio-button__inner {
+  border-color: var(--app-border);
+  color: var(--app-text-sub);
+  font-weight: 500;
+}
+
+/* ---- 滚动条：浅色下用中性灰，不抢视觉 ---- */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #d3d8e2;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #b9c0cf;
+}
+
+/* --------------------------------------------------------------------------
+   4. 磨砂层（渐进增强）
+   .glass-surface 的基础样式已在各组件里写成不透明白底，
+   这里只负责在支持的浏览器上把它变成半透明 + 模糊。
+   -------------------------------------------------------------------------- */
+/* T1 导航档：侧栏 / 顶栏 / 客户门户顶栏。基础态是 -bg（近不透明），
+   @supports 内换成 -bf（半透明）+ 模糊 + 饱和度。 */
+.glass-surface {
+  background-color: var(--app-glass-1-bg);
+}
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass-surface {
+    background-color: var(--app-glass-1-bf);
+    -webkit-backdrop-filter: blur(var(--app-glass-1-blur)) saturate(var(--app-glass-1-sat));
+    backdrop-filter: blur(var(--app-glass-1-blur)) saturate(var(--app-glass-1-sat));
+  }
+}
+
+/* 反向分支：不支持模糊时，四档玻璃面统一退回各自的 -bg（近不透明）底色。
+   注意 .glass-surface 不需要在这里补规则——它的基础样式本身就是不透明白底，
+   @supports 外即完整视觉。这里只兜底后续新增的 B 档玻璃类。 */
+/* 统一的环境光层：只用于布局背景和少数浮层，业务卡片保持实体底色。 */
+.ambient-surface {
+  background:
+    radial-gradient(700px 360px at 0% 0%, rgba(93, 157, 255, .11), transparent 68%),
+    radial-gradient(620px 420px at 100% 12%, rgba(41, 198, 190, .08), transparent 66%),
+    var(--app-bg);
+}
+
+/* --------------------------------------------------------------------------
+   6. B 档质感单元（仅外壳层可用）
+   所有 B 档规则都收在 .tex-rich 之下。密集页（表格页 / 图表页 / 聊天页）
+   永不挂这个类，所以即使误加类名也不会命中——把"白名单"从文档口号
+   变成选择器层面的物理隔离。挂载点见 MainLayout / CustomerLayout / LoginView 根节点。
+   -------------------------------------------------------------------------- */
+
+/* 旋转流光边框：给关键元素加一圈 1px 流光。
+   全站最多 1~2 个使用点，铺开就变成噪音。 */
+.tex-rich .tex-b-ring {
+  position: relative;
+}
+
+.tex-rich .tex-b-ring::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1px;
+  background: conic-gradient(from var(--border-angle),
+    rgba(37, 99, 235, .10) 0%,
+    rgba(58, 130, 246, .58) 25%,
+    rgba(37, 99, 235, .10) 50%,
+    rgba(8, 145, 178, .46) 75%,
+    rgba(37, 99, 235, .10) 100%);
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  animation: rotating-border 6s linear infinite;
+  pointer-events: none;
+}
+
+@keyframes rotating-border {
+  0% { --border-angle: 0deg; }
+  to { --border-angle: 360deg; }
+}
+
+/* 浅色星场：0 个 DOM 节点，靠 4 组 radial-gradient 拼点阵。
+   浅底上 alpha 一律 ≤ .18，且不用 box-shadow 发光——浅色下"发光"就是"脏"。
+   深色壳（登录页）通过覆写 background-image 换成高亮点阵。 */
+.tex-rich .tex-b-stars {
+  position: absolute;
+  inset: -10%;
+  pointer-events: none;
+  z-index: 0;
+  background-image:
+    radial-gradient(1.5px 1.5px at 20% 30%, rgba(37, 99, 235, .18), transparent 60%),
+    radial-gradient(2px 2px at 72% 62%, rgba(8, 145, 178, .14), transparent 60%),
+    radial-gradient(1.5px 1.5px at 45% 86%, rgba(37, 99, 235, .12), transparent 60%),
+    radial-gradient(2px 2px at 88% 18%, rgba(139, 92, 246, .10), transparent 60%);
+  background-size: 180px 180px, 240px 240px, 210px 210px, 300px 300px;
+  animation: driftStars 60s linear infinite alternate;
+}
+
+@keyframes driftStars {
+  to { transform: translate3d(-20px, -14px, 0); }
+}
+
+/* 四档玻璃的正向定义。回退态（-bg）与增强态（-bf）各写一遍，
+   所以「不支持模糊」时得到的是完整视觉，而不是塌掉。
+   选档原则：不是看元素"叫什么"，而是看它压在什么底色上——
+   深色壳（登录页）上的玻璃面一律走 T2，否则半透明度会让底下深色透上来、
+   把 --app-text-mute 这类次要文字压到读不清。 */
+.tex-rich .tex-b-glass-2 {
+  background: var(--app-glass-2-bg);
+}
+
+.tex-rich .tex-b-glass-3 {
+  background: var(--app-glass-3-bg);
+}
+
+.tex-rich .tex-b-liquid {
+  background: var(--app-glass-4-bg);
+}
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .tex-rich .tex-b-glass-2 {
+    background: var(--app-glass-2-bf);
+    -webkit-backdrop-filter: blur(var(--app-glass-2-blur)) saturate(var(--app-glass-2-sat));
+    backdrop-filter: blur(var(--app-glass-2-blur)) saturate(var(--app-glass-2-sat));
+  }
+
+  .tex-rich .tex-b-glass-3 {
+    background: var(--app-glass-3-bf);
+    -webkit-backdrop-filter: blur(var(--app-glass-3-blur)) saturate(var(--app-glass-3-sat));
+    backdrop-filter: blur(var(--app-glass-3-blur)) saturate(var(--app-glass-3-sat));
+  }
+
+  .tex-rich .tex-b-liquid {
+    background: var(--app-glass-4-bf);
+    -webkit-backdrop-filter: blur(var(--app-glass-4-blur)) saturate(var(--app-glass-4-sat));
+    backdrop-filter: blur(var(--app-glass-4-blur)) saturate(var(--app-glass-4-sat));
+  }
+}
+
+/* 降级反分支刻意放在 B 档定义之后：同特异性下靠顺序胜出，不需要 !important。
+   ① 不支持 backdrop-filter 时，四档玻璃面退回各自的 -bg（近不透明）底色。
+      注意 .glass-surface 不需要在这里补规则——它的基础样式本身就是不透明白底，
+      @supports 外即完整视觉。 */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .tex-rich .tex-b-glass-2 {
+    background: var(--app-glass-2-bg);
+  }
+
+  .tex-rich .tex-b-glass-3 {
+    background: var(--app-glass-3-bg);
+  }
+
+  .tex-rich .tex-b-liquid {
+    background: var(--app-glass-4-bg);
+  }
+}
+
+/* ② R9：流光边框靠 mask-composite 抠出 1px 环。不支持时若继续画
+   conic-gradient 会得到一个实心色块，所以直接退化成普通描边环。 */
+@supports not (mask-composite: exclude) {
+  .tex-rich .tex-b-ring::after {
+    animation: none;
+    background: none;
+    opacity: 1;
+    box-shadow: inset 0 0 0 1px var(--app-border-strong);
+  }
+}
+
+/* 无障碍：压时长只是第一步。像 clip-path 残留、transform 终值、星场位移这些东西
+   光把 animation-duration 压到 0.001ms 是清不掉的，必须逐类显式归位。
+   约定：光晕 / 星场保留但静止；擦除类直接显示终态；3D 归零；涟漪隐藏。 */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.001ms !important;
+  }
+
+  /* 星场：整层隐藏，避免残留一片静止光斑 */
+  .tex-b-stars {
+    opacity: 0 !important;
+    animation: none !important;
+  }
+
+  /* 光晕漂移：保留氛围，只去掉运动 */
+  .tex-b-aura,
+  .main-layout::before,
+  .main-layout::after,
+  .page-container::after,
+  .customer-main::after,
+  .system-config::after,
+  .system-monitor::after,
+  .customer-chat::after {
+    animation: none !important;
+  }
+
+  /* 擦除揭示：直接落到终态，清掉 clip-path 残留 */
+  .tex-a-wipe,
+  .is-wipe,
+  [data-enter] {
+    clip-path: none !important;
+  }
+
+  /* 入场：不播动画，内容直接可见 */
+  [data-enter] {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+    filter: none !important;
+  }
+
+  /* 3D 指针面板：归零，避免强制提升合成层 */
+  .tex-b-3d .pointer-panel__shell {
+    transform: none !important;
+  }
+
+  /* 液态按钮涟漪：隐藏 */
+  .tex-b-liquid::after {
+    display: none !important;
+  }
+
+  /* 流光边框：停转，保留静态环 */
+  .tex-b-ring::after {
+    animation: none !important;
+    opacity: 0.5;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   5. 通用工具类
+   -------------------------------------------------------------------------- */
+
+/* 页面标题：所有页面顶部统一用这个结构，间距才不会各页各样 */
+.page-title {
+  font-size: var(--app-fs-h1);
+  font-weight: 600;
+  color: var(--app-text);
+  letter-spacing: -0.2px;
+}
+
+.page-subtitle {
+  font-size: var(--app-fs-sm);
+  color: var(--app-text-mute);
+  margin-top: 4px;
+}
+
+/* 数值统一等宽：轮询刷新时不会左右抖动 */
+.tabular {
+  font-variant-numeric: tabular-nums;
+}

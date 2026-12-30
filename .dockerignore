@@ -1,0 +1,7 @@
+.git
+.idea
+.codex-run
+logs
+derby.log
+frontend/node_modules
+*.log

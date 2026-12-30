@@ -1,0 +1,95 @@
+# 转人工业务配置：仅作为配置中心（system_config）不可用时的本地兜底值。
+# 真正生效的开关在后台「系统配置」中维护，键为 chat.ai_transfer_need_confirm。
+chat:
+  transfer:
+    ai-need-confirm: ${AI_TRANSFER_NEED_CONFIRM:false}
+  # 聊天图片上传根目录；容器内建议挂载持久化卷（见 docker-compose service-chat 的 uploads 卷）
+  upload:
+    dir: ${CHAT_UPLOAD_DIR:./uploads}
+
+server:
+  port: 8085
+
+security:
+  jwt:
+    secret: ${JWT_SECRET:44ba2d70a97543f28e149d225a5782d93c74986a1e1e4bd4925270202a8957b4}
+    expiration: ${JWT_EXPIRATION_MS:86400000}
+
+spring:
+  application:
+    name: service-chat
+  servlet:
+    multipart:
+      # 单文件与单请求上限，需大于最大图片限制（5MB）并留余量给多段请求
+      max-file-size: 10MB
+      max-request-size: 10MB
+  jackson:
+    date-format: yyyy-MM-dd HH:mm:ss
+    time-zone: Asia/Shanghai
+  cloud:
+    nacos:
+      discovery:
+        server-addr: 127.0.0.1:8848
+        namespace: public
+      config:
+        server-addr: 127.0.0.1:8848
+        namespace: public
+        file-extension: yml
+    sentinel:
+      transport:
+        dashboard: 127.0.0.1:8858
+        port: 8719
+      feign:
+        enabled: true
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:127.0.0.1}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
+      password: ${SPRING_DATA_REDIS_PASSWORD:}
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://127.0.0.1:3306/db_chat?useUnicode=true&characterEncoding=utf-8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true
+    username: root
+    password: ${SPRING_DATASOURCE_PASSWORD:123456}
+
+feign:
+  client:
+    config:
+      default:
+        connectTimeout: 3000
+        readTimeout: 10000
+      service-ai:
+        readTimeout: 15000
+  httpclient:
+    enabled: true
+    max-connections: 200
+    max-connections-per-route: 50
+
+mybatis-plus:
+  mapper-locations: classpath*:/mapper/**/*.xml
+  type-aliases-package: com.smart.chat.entity
+  global-config:
+    db-config:
+      id-type: assign_id
+  configuration:
+    map-underscore-to-camel-case: true
+    log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
+
+logging:
+  level:
+    root: INFO
+    com.smart.chat: DEBUG
+    com.smart.chat.mapper: DEBUG
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{50} - %msg%n"
+  file:
+    name: logs/chat-service.log
+
+# ============ Day 15-16 P2 链路追踪（Micrometer Tracing -> Zipkin）============
+management:
+  tracing:
+    sampling:
+      probability: 1.0
+  zipkin:
+    tracing:
+      endpoint: http://zipkin:9411/api/v2/spans

@@ -1,0 +1,160 @@
+# Compiled class files
+target/
+!.mvn/wrapper/maven-wrapper.jar
+
+# Log files
+logs/
+*.log
+
+# Package files
+*.jar
+*.war
+*.ear
+
+# IDE files
+.idea/
+*.iml
+.vscode/
+.settings/
+.project
+.classpath
+*.swp
+*.swo
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Maven
+.mvn/
+.m2/
+
+# Temporary files
+tmp/
+temp/
+*.tmp
+*.patch
+
+# Database backups (SQL dump files)
+backup/
+*.sql.bak
+
+# Frontend dependencies & build output
+frontend/node_modules/
+frontend/dist/
+frontend/package-lock.json
+
+# IDE / tool dirs
+.workbuddy/
+
+# Environment files (may contain keys)
+.env
+
+# 本地自签 TLS 私钥（localhost 演示用，不入库；公钥 fullchain.pem 可入库）
+nginx/certs/privkey.pem
+
+# Python scripts (临时工具脚本)
+*.py
+
+# Build & debug logs
+mvn_*.txt
+*.out
+
+# Document generation artifacts
+query
+docx_temp*/
+
+# Temporary markdown files
+#*报告.md
+#*清单.md
+*对比表.md
+check_report.md
+
+# Maven local repository (should never be committed)
+localRepository/
+
+# Node.js dependencies
+node_modules/
+
+# Word document extraction artifacts
+unpacked*/
+docx_check/
+docx_extract/
+.docx_extract/
+.docx_v2_extract/
+doc_work/
+.qa_v4/
+
+# Office temp files
+~$*.docx
+~$*.xlsx
+~$*.pptx
+
+# Build scripts (project-specific temp)
+rebuild-docker.bat
+rebuild-docker.sh
+/.claude/launch.json
+
+# ---- 2026-09-03 收敛整理 ----
+# 原此处有 395 行「逐文件绝对路径」条目（384 行 dist_trashme/assets/*.js、
+# 8 行 /docx_check_v4/、3 行 vite timestamp）。该写法的致命缺陷是：
+# 每产生一个新文件/新目录就要手工追加一行，否则会漏进 git —— 实测
+# frontend/dist_old_20260903/ 就是这样漏出来出现在 git status 里的。
+# 现统一改为目录通配规则，新产生的备份目录自动被忽略。
+
+# 前端历史构建产物备份目录（dist_trashme*、dist_old_* 等）
+frontend/dist_trashme*/
+frontend/dist_old*/
+
+# Word 文档生成/校验的临时产物目录（docx_check/、docx_check_v4/ 等）
+docx_check*/
+
+# Vite 运行期临时配置文件
+frontend/vite.config.js.timestamp-*.mjs
+
+# ---- 2026-09-06 提交前收敛（别的会话只读审计发现）----
+# 运行时聊天图片上传目录：千万别提交，会污染仓库历史（git status 曾以 ?? 出现）
+service-chat/uploads/
+
+# .gitignore 自身的历史备份文件（2026-09-03 改 .gitignore 时产生，勿提交）
+.gitignore.bak_20260903
+
+# ---- 2026-09-12 收尾：work/ 临时诊断区 ----
+# work/ 是临时探针/诊断草稿目录（_*.txt 探针、Tomcat 运行时残渣不入库），
+# 仅正式产出的诊断报告保留入库
+work/*
+!work/wsl-资源诊断报告-20260912.md
+
+# ---- 2026-09-30 Git 整理：本地专用 / 排查临时产物，一律不入库 ----
+# Nacos 本机安装包（tools/nacos 259M、tools/nacos-dl 50M，含完整发行版与 data/logs）
+tools/nacos/
+tools/nacos-dl/
+
+# 排查过程的一次性输出（结论已沉淀到 docs/ 的报告里，原始输出无留档价值）
+diag*.txt
+website_visual_audit.txt
+
+# IDE 生成的 HTML 分享中间包（系统实现文档.html.zip，与 docs/ 下原件重复）
+.trae-html-share-packages/
+
+# Windows 快捷方式：指向本机绝对路径，换机器即失效（曾误暂存过一个）
+*.lnk
+
+# ---------------- 以下为校内交付材料与过程产物：不随公开仓库发布 ----------------
+docs/
+AI_WORKSPACE/
+four Word/
+design-preview/
+design-doc-review/
+srs-vs-impl/
+build-cache/
+cache/
+jmeter/
+.claude/
+归档说明.md
+任务验收清单-10项功能.md
+一键同步.bat
+tools/docgen/
+*.docx
+*.pptx

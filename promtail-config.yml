@@ -1,0 +1,28 @@
+server:
+  http_listen_port: 9080
+  grpc_listen_port: 0
+
+positions:
+  filename: /tmp/positions.yaml
+
+clients:
+  - url: http://loki:3100/loki/api/v1/push
+
+scrape_configs:
+  # 通过 Docker socket 发现所有容器，采集其 stdout/stderr 日志
+  - job_name: docker
+    docker_sd_configs:
+      - host: unix:///var/run/docker.sock
+        refresh_interval: 5s
+    relabel_configs:
+      # 容器名 scs-gateway -> container 标签
+      - source_labels: ['__meta_docker_container_name']
+        regex: '/(.*)'
+        target_label: container
+      # 流类型 stdout/stderr -> stream 标签
+      - source_labels: ['__meta_docker_container_log_stream']
+        target_label: stream
+      # 过滤掉集中日志自身组件，避免噪音与回环
+      - source_labels: ['__meta_docker_container_name']
+        regex: '/(scs-promtail|scs-loki)'
+        action: drop

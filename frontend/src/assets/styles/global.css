@@ -1,0 +1,164 @@
+/* ===== 全局样式 ===== */
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html, body, #app {
+  width: 100%;
+  height: 100%;
+  /* 字体栈：优先系统 UI 字体（Windows 下走「微软雅黑」，
+     Mac 下走苹方），中文界面的清晰度比 Helvetica 明显好 */
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', '微软雅黑', Arial, sans-serif;
+  font-size: 14px;
+  /* 文字与底色取自 theme.css 的 Token；写 fallback 值是为了
+     theme.css 尚未加载完成时不出现闪屏 */
+  color: var(--app-text, #1f2937);
+  background-color: var(--app-bg, #f3f7fb);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+a {
+  text-decoration: none;
+  color: inherit;
+}
+
+/* 滚动条：具体配色在 theme.css 统一定义，这里不再重复 */
+
+/* 通用工具类 */
+.flex-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.flex-between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.text-ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 页面容器：24px 是页面级留白，与卡片间距 20px、卡片内距 20px
+   构成 24 / 20 / 20 的间距节奏 */
+.page-container {
+  padding: 24px;
+  height: 100%;
+  overflow-y: auto;
+}
+
+/* 搜索栏 */
+.search-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+/* 操作栏 */
+.action-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+
+/* 卡片与表格的描边、圆角、阴影统一由 theme.css 接管，此处不再重复定义 */
+
+/* 分页统一样式 */
+.pagination-wrapper {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+
+/* 聊天气泡样式
+   三种角色用「底色 + 描边」区分，答辩演示时一眼能看出谁在说话：
+     客户  → 浅灰白底 + 描边，代表对方消息
+     客服  → 主色蓝实底，代表本方消息
+     AI    → 淡青底 + 青色描边，与人工客服刻意区分开 */
+.message-bubble {
+  max-width: 70%;
+  padding: 10px 14px;
+  border-radius: 12px;
+  word-break: break-word;
+  line-height: 1.6;
+  position: relative;
+  font-size: 14px;
+}
+
+.message-bubble.customer {
+  background: var(--app-surface, #ffffff);
+  color: var(--app-text, #1f2937);
+  border: 1px solid var(--app-border, #e8eaef);
+  border-top-left-radius: 2px;
+  align-self: flex-start;
+  box-shadow: var(--app-shadow-xs);
+}
+
+.message-bubble.staff {
+  background: var(--app-primary, #2563eb);
+  color: #fff;
+  border: 1px solid var(--app-primary, #2563eb);
+  border-top-right-radius: 2px;
+  align-self: flex-end;
+  box-shadow: 0 1px 3px rgba(37, 99, 235, 0.24);
+}
+
+.message-bubble.ai {
+  background: var(--app-info-soft, rgba(8, 145, 178, 0.09));
+  color: var(--app-text, #1f2937);
+  border: 1px solid rgba(8, 145, 178, 0.24);
+  border-top-left-radius: 2px;
+  align-self: flex-start;
+}
+
+/* 状态标签颜色 */
+.status-tag {
+  font-size: 12px;
+}
+
+/* 统计卡片：具体排版在 DashboardView 内定义，这里只兜底数值样式 */
+.stat-card .stat-value {
+  font-size: 28px;
+  font-weight: 600;
+  color: var(--app-text, #1f2937);
+  line-height: 1.2;
+  /* 等宽数字：数值刷新时不会左右跳动 */
+  font-variant-numeric: tabular-nums;
+}
+
+.stat-card .stat-label {
+  font-size: 13px;
+  color: var(--app-text-mute, #8a93a6);
+  margin-top: 6px;
+}
+
+/* 过渡动画 */
+.fade-enter-active,
+.fade-leave-active {
+  transition: opacity 0.3s ease;
+}
+
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
+}
+
+/* Element Plus 覆盖样式 */
+.el-menu--collapse .el-sub-menu__title span {
+  display: none;
+}
+
+.el-menu--collapse .el-sub-menu__title .el-sub-menu__icon-arrow {
+  display: none;
+}

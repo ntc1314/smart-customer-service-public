@@ -1,0 +1,98 @@
+server:
+  port: 8086
+
+spring:
+  application:
+    name: service-ai
+  cloud:
+    nacos:
+      discovery:
+        server-addr: 127.0.0.1:8848
+        namespace: public
+      config:
+        server-addr: 127.0.0.1:8848
+        namespace: public
+        file-extension: yml
+    sentinel:
+      transport:
+        dashboard: 127.0.0.1:8858
+        port: 8719
+      feign:
+        enabled: true
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://127.0.0.1:3306/db_ai?useUnicode=true&characterEncoding=utf-8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true
+    username: root
+    password: ${SPRING_DATASOURCE_PASSWORD:123456}
+  # Day 8-9 创新 I3：混合检索的 TF-IDF 向量索引落 Redis 预构建（与 workorder/chat 同一套注入方式）
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:127.0.0.1}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
+      password: ${SPRING_DATA_REDIS_PASSWORD:}
+
+feign:
+  client:
+    config:
+      default:
+        connectTimeout: 3000
+        readTimeout: 10000
+  httpclient:
+    enabled: true
+    max-connections: 200
+    max-connections-per-route: 50
+
+mybatis-plus:
+  mapper-locations: classpath*:/mapper/**/*.xml
+  type-aliases-package: com.smart.ai.entity
+  global-config:
+    db-config:
+      id-type: assign_id
+  configuration:
+    map-underscore-to-camel-case: true
+    log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
+
+logging:
+  level:
+    root: INFO
+    com.smart.ai: DEBUG
+    com.smart.ai.mapper: DEBUG
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{50} - %msg%n"
+  file:
+    name: logs/ai-service.log
+
+# ==================== AI 配置敏感值加解密（代码评审报告 严重-3） ====================
+# 主密钥由环境变量注入（.env），既不落库也不进仓库；留空则退化为明文存储（仅本地开发可接受）。
+# 关键设计：钥匙与密文必须分开存放 —— 密文在 db_ai.ai_config 表，钥匙在 .env。
+ai:
+  config:
+    enc-key: ${AI_CONFIG_ENC_KEY:}
+
+# ==================== 大模型接入（TASK-007） ====================
+# 全部走环境变量，代码与本文件均不含真实密钥。
+# 换服务商（通义千问 / Kimi / 智谱等 OpenAI 兼容端点）只改 .env 三行，Java 代码零改动。
+llm:
+  enabled: ${LLM_ENABLED:true}
+  base-url: ${LLM_BASE_URL:}
+  model: ${LLM_MODEL:}
+  api-key: ${LLM_API_KEY:}
+  timeout-ms: ${LLM_TIMEOUT_MS:8000}
+  max-tokens: ${LLM_MAX_TOKENS:512}
+  temperature: ${LLM_TEMPERATURE:0.3}
+  context-limit: ${LLM_CONTEXT_LIMIT:20}
+  # ---- Day 8-9 创新 I3：混合检索（TF-IDF 召回 + LLM Rerank）----
+  # 检索模式：hybrid=混合检索（新，默认）；full=全量拼接（旧，用于 A/B 对比）
+  retrieval-mode: ${LLM_RETRIEVAL_MODE:hybrid}
+  # 召回相似度下限：低于此值判定"未找到相关答案"，直接建议转人工，不再惊动 LLM
+  recall-threshold: ${LLM_RECALL_THRESHOLD:0.1}
+  # TF-IDF 召回候选条数，交给 LLM Rerank 精排
+  recall-top-n: ${LLM_RECALL_TOP_N:10}
+# ============ Day 15-16 P2 链路追踪（Micrometer Tracing -> Zipkin）============
+management:
+  tracing:
+    sampling:
+      probability: 1.0
+  zipkin:
+    tracing:
+      endpoint: http://zipkin:9411/api/v2/spans

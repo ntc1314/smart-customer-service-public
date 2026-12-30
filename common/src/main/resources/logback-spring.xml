@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Day 15-20 收尾 · P1 日志脱敏（统一应用于全部 7 个微服务）
+  放在 common 的 resources 下，打进 common.jar 后被各服务继承，无需每个服务各写一份。
+  作用：console 输出的日志消息经过 MaskSensitiveConverter 做手机号/身份证/银行卡掩码。
+-->
+<configuration>
+    <!-- 自定义脱敏转换器：%mask(...) 对格式化后的日志消息做敏感信息掩码 -->
+    <conversionRule conversionWord="mask" converterClass="com.smart.common.log.MaskSensitiveConverter" />
+
+    <!-- 引入 Spring Boot 默认 logback 配置（颜色、LOG_LEVEL_PATTERN、LOG_DATEFORMAT_PATTERN 等） -->
+    <include resource="org/springframework/boot/logging/logback/defaults.xml" />
+
+    <!-- 复用 Spring Boot 控制台颜色与格式：加 traceId/spanId MDC（链路追踪透出到日志），
+         并把 %msg 替换为 %mask(%msg) 做脱敏。集中日志(Grafana+Loki)可按 traceId 串联跨服务链路。
+         注意：不能用 ${CONSOLE_LOG_PATTERN:-...} 包裹——Spring Boot 启动时会先把 CONSOLE_LOG_PATTERN
+         设成默认格式，导致我们带 traceId 的兜底分支被丢弃、仍然走默认格式（无 traceId）。这里直接写死。 -->
+    <!-- ⚠️ 换行必须用 XML 实体 &#10;（=真实 LF 字符），不能写 %n：
+         实测 %n 在本工程被渲染成字面量 "%n"（非换行），导致所有日志粘成一个巨行、
+         grep/tail 等行工具全部失效、promtail→Loki 采集也被破坏。 -->
+    <property name="CONSOLE_LOG_PATTERN"
+              value="%clr(%d{${LOG_DATEFORMAT_PATTERN:-yyyy-MM-dd'T'HH:mm:ss.SSSXXX}}){faint} %clr([%X{traceId:-NO-TRACE}]){blue} %clr(${LOG_LEVEL_PATTERN:-%5p}) %clr(${PID:- }){magenta} %clr(---){faint} %clr([%15.15t]){faint} %clr(%-40.40logger{39}){cyan} %clr(:){faint} %mask(%msg)&#10;${LOG_EXCEPTION_CONVERSION_WORD:-%wEx}" />
+
+    <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>${CONSOLE_LOG_PATTERN}</pattern>
+            <charset>UTF-8</charset>
+        </encoder>
+    </appender>
+
+    <root level="INFO">
+        <appender-ref ref="CONSOLE" />
+    </root>
+</configuration>

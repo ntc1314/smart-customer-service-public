@@ -1,0 +1,27 @@
+# =====================================================================
+# common 共享默认配置
+# 作为依赖 jar 被打进所有 service，其 application.yml 会被各服务加载为
+# 默认配置（服务自身 application.yml 中同名项会覆盖此处）。
+# 集中维护 Nacos 注册发现调优，避免逐服务重复改 7 份。
+# 对应进度清单 #3 Nacos 冷启动注册延迟（heart-beat 配置）
+# =====================================================================
+spring:
+  cloud:
+    nacos:
+      discovery:
+        # 客户端主动心跳间隔（默认 5000ms）。适当缩短可更快感知实例状态，
+        # 但过短会增加 Nacos 压力；冷启动多实例同时注册时保持默认偏保守。
+        heart-beat-interval: 5000
+        # 服务端判定实例心跳超时的阈值（默认 15000ms）
+        heart-beat-timeout: 15000
+        # 服务端摘除临时实例的超时（默认 30000ms）
+        ip-delete-timeout: 30000
+        # 客户端拉取服务列表的轮询间隔（默认 30000ms），避免频繁长轮询冲击 Nacos
+        watch-delay: 30000
+        # 启动时是否从本地缓存加载服务列表（默认 false）；冷启动宁可直连 Nacos 拿最新
+        naming-load-cache-at-start: false
+        # 通过 metadata 把心跳参数同步给服务端，保证 Server 端心跳窗口与客户端一致
+        metadata:
+          preserved.heart.beat.interval: "5000"
+          preserved.heart.beat.timeout: "15000"
+          preserved.ip.delete.timeout: "30000"
